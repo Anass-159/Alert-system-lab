@@ -1,0 +1,14 @@
+[Unit]
+Description=AI Attack Report Generator
+After=network.target
+
+[Service]
+User=m3
+WorkingDirectory=/home/m3/ai-report
+ExecStart=/home/m3/ai-report/venv/bin/python3 /home/m3/ai-report/app.py
+Environment="GROQ_API_KEY"
+Environment="SLACK_WEBHOOK_URL"
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,30 @@
+server:
+  http_listen_port: 9080
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://192.168.100.39:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: apache_access
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: apache_access
+          __path__: /var/log/apache2/access.log
+
+  - job_name: apache_error
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: apache_error
+          __path__: /var/log/apache2/error.log
+
+  - job_name: mysql_general
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: mysql_general
+          __path__: /var/log/mysql/general.log
