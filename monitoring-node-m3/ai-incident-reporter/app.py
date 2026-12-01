@@ -1,34 +1,34 @@
-from flask import Flask, request, jsonify
-import requests
+import os
 import re
 import time
-from datetime import datetime, timedelta
 from collections import Counter
+from datetime import datetime, timedelta
+
+import requests
+from flask import Flask, request, jsonify
 from groq import Groq
 
 app = Flask(__name__)
 
-# ── CONFIG fill these in ─────────────────────────────
+# Configuration
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL")
 
 if not GROQ_API_KEY or not SLACK_WEBHOOK_URL:
     raise ValueError("GROQ_API_KEY or SLACK_WEBHOOK_URL environment variable not set!")
 LOKI_URL           = "http://localhost:3100"
-REPORT_DIR         = "/home/m3/ai-report/reports"  # adjust to your username
-# ────────────────────────────────────────────────────────
+REPORT_DIR         = "/home/m3/ai-report/reports"
 
 groq_client = Groq(api_key=GROQ_API_KEY)
 
-# Maps Grafana alertname -> Loki filter pattern used to pull matching evidence
+# Grafana alert name -> regex used to select matching Loki log lines
 ATTACK_PATTERNS = {
     "SQL Injection Attempt Detected": r'(?i)union[+%20]+select|or[+%20]+1=1|sleep\(|information_schema|--|/\*',
     "Brute Force Attack Detected": r'/vulnerabilities/brute/',
 }
 
-last_report_time = {}  # simple debounce: alertname -> last timestamp reported
+last_report_time = {}  # alert name -> time of last report (debounce)
 
-import os
 os.makedirs(REPORT_DIR, exist_ok=True)
 
 
@@ -55,21 +55,21 @@ def extract_ip(log_line):
 
 
 def build_evidence(alertname):
-    """Pull relevant logs and figure out the most likely attacker IP."""
+    """Collect recent matching logs and identify the most frequent source IP."""
     base_lines = query_loki('{job="apache_access"}', minutes_back=5)
 
     pattern = ATTACK_PATTERNS.get(alertname)
     if pattern:
         matching = [l for l in base_lines if re.search(pattern, l)]
     else:
-        # DDoS-style: no fixed pattern, just look at overall request volume/IPs
+        # Volume-based alerts (e.g. DDoS): use all recent requests
         matching = base_lines
 
     ips = [extract_ip(l) for l in matching if extract_ip(l)]
     ip_counts = Counter(ips)
     top_ip = ip_counts.most_common(1)[0][0] if ip_counts else "unknown"
 
-    sample_lines = matching[:8]  # keep the prompt small
+    sample_lines = matching[:8]  # limit prompt size
     return top_ip, len(matching), sample_lines
 
 
@@ -140,7 +140,7 @@ def receive_alert():
         alertname = alert.get("labels", {}).get("alertname", "Unknown Attack")
         instance = alert.get("labels", {}).get("instance", "unknown")
 
-        # Debounce: don't regenerate a report more than once every 3 minutes per alert type
+        # At most one report per alert type every 3 minutes
         now = time.time()
         if alertname in last_report_time and now - last_report_time[alertname] < 180:
             continue
